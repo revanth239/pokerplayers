@@ -252,7 +252,7 @@
       });
     }
 
-    // Consolidated Engine with Fixed Unique IDs
+    // Engine to split transaction balances on submit with unique IDs
     function processSettlement(balances, date) {
       let totalSum = balances.reduce((acc, curr) => acc + curr.net, 0);
       if (Math.abs(totalSum) > 0.05) {
@@ -271,7 +271,6 @@
         let amountToPay = Math.min(debtor.net, creditor.net);
         
         if (amountToPay > 0.01) {
-          // Generates a bulletproof alphanumeric layout ID safely recognized across different platforms
           const uniqueId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
 
           calculatedDebts.push({
@@ -345,30 +344,96 @@
       resultsDiv.classList.remove('hidden');
     }
 
+    // NEW: Real-Time Dynamic Consolidation Engine for Handshake Ledger Display
     function renderHandshake() {
       const list = document.getElementById('grand-summary-list');
       list.innerHTML = '';
-      if (grandSummary.length === 0) {
-        list.innerHTML = '<p class="text-center text-gray-500 py-8">No transaction balances recorded.</p>';
+      
+      // Filter down to only Pending logs
+      const activeDebts = grandSummary.filter(item => item.status !== 'Completed');
+
+      if (activeDebts.length === 0) {
+        list.innerHTML = '<p class="text-center text-gray-500 py-8">All balances clear! No pending transactions.</p>';
         return;
       }
-      grandSummary.forEach(item => {
-        const isComp = item.status === 'Completed';
+
+      // Step 1: Compute cumulative net balances across every week in history
+      let netBalances = {};
+
+      activeDebts.forEach(item => {
+        const fromPlayer = item.from;
+        const toPlayer = item.to;
+        const amount = parseFloat(item.amount);
+
+        if (!netBalances[fromPlayer]) netBalances[fromPlayer] = 0;
+        if (!netBalances[toPlayer]) netBalances[toPlayer] = 0;
+
+        netBalances[fromPlayer] -= amount; 
+        netBalances[toPlayer] += amount;   
+      });
+
+      // Step 2: Separate into net overall debtors and creditors
+      let debtors = [];
+      let creditors = [];
+
+      for (let p in netBalances) {
+        let balance = parseFloat(netBalances[p].toFixed(2));
+        if (balance < -0.01) {
+          debtors.push({ name: p, net: Math.abs(balance) });
+        } else if (balance > 0.01) {
+          creditors.push({ name: p, net: balance });
+        }
+      }
+
+      // Step 3: Run Greedy Minimization pathfinder logic
+      let consolidatedSummary = [];
+      let dIdx = 0, cIdx = 0;
+
+      while (dIdx < debtors.length && cIdx < creditors.length) {
+        let debtor = debtors[dIdx];
+        let creditor = creditors[cIdx];
+        let amountToPay = Math.min(debtor.net, creditor.net);
+
+        if (amountToPay > 0.01) {
+          consolidatedSummary.push({
+            from: debtor.name,
+            to: creditor.name,
+            amount: parseFloat(amountToPay.toFixed(2))
+          });
+        }
+
+        debtor.net -= amountToPay;
+        creditor.net -= amountToPay;
+
+        if (debtor.net < 0.01) dIdx++;
+        if (creditor.net < 0.01) cIdx++;
+      }
+
+      if (consolidatedSummary.length === 0) {
+        list.innerHTML = '<p class="text-center text-gray-400 py-8">Everyone balances out perfectly across history!</p>';
+        return;
+      }
+
+      // Add a header badge confirming compilation status
+      list.innerHTML = '<div class="text-xs text-teal-400 font-bold mb-3 uppercase tracking-wider">⚡ Optimized Master Summary (All History Accumulated)</div>';
+
+      // Step 4: Render the consolidated elements on UI
+      consolidatedSummary.forEach((item) => {
         list.innerHTML += `
-          <div class="p-4 rounded-xl border transition-all ${isComp ? 'bg-gray-800/40 border-gray-800 text-gray-500' : 'bg-gray-800 border-gray-700'}">
+          <div class="p-4 rounded-xl border bg-gray-800 border-gray-700 transition-all shadow-md">
             <div class="flex justify-between items-start mb-2">
-              <span class="text-xs font-mono text-gray-400">${item.date}</span>
-              <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${isComp ? 'bg-gray-700 text-gray-400' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}">${item.status}</span>
+              <span class="text-xs font-mono text-gray-500">Net Accumulated Position</span>
+              <span class="text-xs px-2 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-400 border border-amber-500/30">Pending</span>
             </div>
             <div class="flex justify-between items-center">
               <div>
-                <span class="font-bold ${isComp ? 'line-through' : 'text-gray-200'}">${item.from}</span>
-                <span class="text-xs text-gray-400"> pays </span>
-                <span class="font-bold ${isComp ? 'line-through' : 'text-teal-400'}">${item.to}</span>
+                <span class="font-bold text-gray-200">${item.from}</span>
+                <span class="text-xs text-gray-400"> owes </span>
+                <span class="font-bold text-teal-400">${item.to}</span>
               </div>
               <div class="flex items-center gap-3">
-                <span class="font-mono text-lg font-bold">$${item.amount}</span>
-                ${!isComp ? `<button onclick="settleUp('${item.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all">Settle Up</button>` : ''}
+                <span class="font-mono text-lg font-bold text-teal-300">$${item.amount.toFixed(2)}</span>
+                <button onclick="settleConsolidated('${item.from}', '${item.to}')" class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all shadow-sm">Settle Match</button>
               </div>
             </div>
           </div>
@@ -376,8 +441,18 @@
       });
     }
 
-    window.settleUp = function(id) {
-      const updatedSummary = grandSummary.map(item => item.id === id ? { ...item, status: 'Completed' } : item);
+    // Helper method to clear relational pairings out of underlying history arrays seamlessly
+    window.settleConsolidated = function(fromPlayer, toPlayer) {
+      if (!confirm(`Mark outstanding balance balances between ${fromPlayer} and ${toPlayer} as complete?`)) return;
+
+      const updatedSummary = grandSummary.map(item => {
+        if (item.status === 'Pending' && 
+            ((item.from === fromPlayer && item.to === toPlayer) || (item.from === toPlayer && item.to === fromPlayer))) {
+          return { ...item, status: 'Completed' };
+        }
+        return item;
+      });
+
       saveToCloud(players, updatedSummary);
     };
 
