@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poker Splitter Live</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // -------------------------------------------------------------
+    // YOUR LIVE FIREBASE CONFIG FROM IMAGE_EC09BF.PNG
+    // -------------------------------------------------------------
+    const firebaseConfig = {
+      apiKey: "AIzaSyCC1rQLmsUUS6PunkliLn3zIPkaAqqpVdg",
+      authDomain: "poker-splitter-3c761.firebaseapp.com",
+      projectId: "poker-splitter-3c761",
+      storageBucket: "poker-splitter-3c761.firebasestorage.app",
+      messagingSenderId: "409433676179",
+      appId: "1:409433676179:web:20ec896a2b71fe8b2af066"
+    };
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Global App State
+    let players = []; 
+    let grandSummary = [];
+    let selectedPlayers = [];
+    let loggedInUser = "";
+    let userRole = "";
+
+    // Set Default Dates
+    document.getElementById('game-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('hist-game-date').value = new Date().toISOString().split('T')[0];
+
+    // LIVE SYNC ENGINE: Listen to Cloud Database Updates instantly 
+    let localInitDone = false;
+
+    onSnapshot(doc(db, "pokerRoom", "liveData"), (docSnap) => {
+      if (docSnap.exists()) {
+        const cloudData = docSnap.data();
+        players = cloudData.players || [];
+        grandSummary = cloudData.grandSummary || [];
+        localInitDone = true;
+        
+        // Refresh UI screens dynamically if logged in
+        if (loggedInUser) {
+          renderAdmin();
+          renderSplitwiseOptions();
+          renderHistoricalOptions();
+          renderHandshake();
+        }
+      } else {
+        if (!localInitDone) {
+          saveToCloud([], []);
+          localInitDone = true;
+        }
+      }
+    });
+
+    async function saveToCloud(updatedPlayers, updatedSummary) {
+      await setDoc(doc(db, "pokerRoom", "liveData"), {
+        players: updatedPlayers,
+        grandSummary: updatedSummary
+      });
+    }
+
+    // Universal Gateway Sign-In Router
+    window.handleLoginSubmit = function(e) {
+      e.preventDefault();
+      const user = document.getElementById('login-username').value.trim();
+      const pass = document.getElementById('login-password').value;
+
+      if (user === 'Revanth' && pass === 'admin') {
+        loggedInUser = "Revanth (Admin)";
+        userRole = "admin";
+        launchAppWorkspace('admin');
+      } else if (players.some(p => p.toLowerCase() === user.toLowerCase()) && pass === 'poker') {
+        loggedInUser = players.find(p => p.toLowerCase() === user.toLowerCase());
+        userRole = "player";
+        launchAppWorkspace('splitwise');
+      } else {
+        alert('Access Denied. Check credentials or verify if the player exists.');
+      }
+    };
+
+    function launchAppWorkspace(defaultTab) {
+      document.getElementById('section-login').classList.add('hidden');
+      document.getElementById('app-workspace').classList.remove('hidden');
+      document.getElementById('app-navigation').classList.remove('hidden');
+      document.getElementById('app-navigation').classList.add('flex');
+      document.getElementById('user-display').innerText = loggedInUser;
+
+      if (userRole === 'admin') {
+        document.getElementById('nav-admin').classList.remove('hidden');
+        document.getElementById('nav-splitwise').classList.remove('hidden');
+        document.getElementById('nav-historical').classList.remove('hidden');
+        document.getElementById('nav-handshake').classList.remove('hidden');
+      } else {
+        document.getElementById('nav-admin').classList.add('hidden');
+        document.getElementById('nav-splitwise').classList.remove('hidden');
+        document.getElementById('nav-historical').classList.add('hidden'); // Players don't see history input
+        document.getElementById('nav-handshake').classList.remove('hidden');
+      }
+      switchTab(defaultTab);
+    }
+
+    window.handleLogout = function() {
+      loggedInUser = "";
+      userRole = "";
+      selectedPlayers = []; 
+      document.getElementById('login-username').value = "";
+      document.getElementById('login-password').value = "";
+      document.getElementById('app-workspace').classList.add('hidden');
+      document.getElementById('app-navigation').classList.remove('flex');
+      document.getElementById('app-navigation').classList.add('hidden');
+      document.getElementById('section-login').classList.remove('hidden');
+    };
+
+    window.switchTab = function(tabName) {
+      ['admin', 'splitwise', 'historical', 'handshake'].forEach(t => {
+        const view = document.getElementById(`tab-${t}`);
+        const button = document.getElementById(`nav-${t}`);
+        if(view) view.classList.add('hidden');
+        if(button) {
+          button.classList.remove('bg-teal-600', 'text-white');
+          button.classList.add('text-gray-400');
+        }
+      });
+      
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+      document.getElementById(`nav-${tabName}`).classList.add('bg-teal-600', 'text-white');
+      document.getElementById(`nav-${tabName}`).classList.remove('text-gray-400');
+      
+      if(tabName === 'admin') renderAdmin();
+      if(tabName === 'splitwise') renderSplitwiseOptions();
+      if(tabName === 'historical') renderHistoricalOptions();
+      if(tabName === 'handshake') renderHandshake();
+    };
+
+    window.handleCreatePlayerSubmit = function(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-player-name');
+      const name = input.value.trim();
+      if (!name) { alert('Player name cannot be empty'); return; }
+      if (players.some(p => p.toLowerCase() === name.toLowerCase())) { 
+        alert('Player already exists'); 
+        return; 
+      }
+      players.push(name);
+      saveToCloud(players, grandSummary);
+      input.value = '';
+    };
+
+    function renderAdmin() {
+      const list = document.getElementById('registered-players-list');
+      list.innerHTML = '';
+      if (players.length === 0) {
+        list.innerHTML = '<span class="text-sm text-gray-500">No players registered yet. Create some above!</span>';
+        return;
+      }
+      players.forEach(p => {
+        list.innerHTML += `<span class="bg-gray-700 px-3 py-1 rounded-full text-sm font-medium text-teal-300 border border-gray-600">${p}</span>`;
+      });
+    }
+
+    // Splitwise Calculator rendering
+    function renderSplitwiseOptions() {
+      const container = document.getElementById('player-checkboxes');
+      container.innerHTML = '';
+      players.forEach(p => {
+        const checked = selectedPlayers.includes(p) ? 'bg-teal-600 text-white border-teal-400' : 'bg-gray-800 text-gray-300';
+        container.innerHTML += `
+          <button type="button" onclick="togglePlayer('${p}', 'live')" class="p-2 text-sm rounded font-medium text-left transition-all ${checked}">
+            <span>${p}</span>
+          </button>
+        `;
+      });
+    }
+
+    // Historical Panel rendering
+    function renderHistoricalOptions() {
+      const container = document.getElementById('hist-player-checkboxes');
+      container.innerHTML = '';
+      players.forEach(p => {
+        const checked = selectedPlayers.includes(p) ? 'bg-teal-600 text-white border-teal-400' : 'bg-gray-800 text-gray-300';
+        container.innerHTML += `
+          <button type="button" onclick="togglePlayer('${p}', 'hist')" class="p-2 text-sm rounded font-medium text-left transition-all ${checked}">
+            <span>${p}</span>
+          </button>
+        `;
+      });
+    }
+
+    window.togglePlayer = function(player, mode) {
+      if (selectedPlayers.includes(player)) {
+        selectedPlayers = selectedPlayers.filter(p => p !== player);
+      } else {
+        selectedPlayers.push(player);
+      }
+      if(mode === 'live') {
+        renderSplitwiseOptions();
+        renderInputRows();
+      } else {
+        renderHistoricalOptions();
+        renderHistoricalRows();
+      }
+    };
+
+    function renderInputRows() {
+      const form = document.getElementById('calculator-form');
+      const container = document.getElementById('player-inputs-container');
+      if (selectedPlayers.length === 0) { form.classList.add('hidden'); return; }
+      form.classList.remove('hidden');
+      container.innerHTML = '';
+      selectedPlayers.forEach(p => {
+        container.innerHTML += `
+          <div class="bg-gray-800 p-3 rounded-xl border border-gray-700 flex flex-col space-y-2">
+            <span class="font-bold text-teal-300">${p}</span>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-gray-400 mb-1">Buy-ins ($3 each)</label>
+                <input type="number" min="1" value="1" id="buyins-${p}" class="w-full bg-gray-700 rounded p-1.5 text-center text-white border border-gray-600">
+              </div>
+              <div>
+                <label class="block text-xs text-gray-400 mb-1">Final Chips ($)</label>
+                <input type="number" min="0" value="3" id="chips-${p}" class="w-full bg-gray-700 rounded p-1.5 text-center text-white border border-gray-600">
+              </div>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    function renderHistoricalRows() {
+      const form = document.getElementById('historical-form');
+      const container = document.getElementById('hist-inputs-container');
+      if (selectedPlayers.length === 0) { form.classList.add('hidden'); return; }
+      form.classList.remove('hidden');
+      container.innerHTML = '';
+      selectedPlayers.forEach(p => {
+        container.innerHTML += `
+          <div class="bg-gray-800 p-3 rounded-xl border border-gray-700 flex justify-between items-center">
+            <span class="font-bold text-teal-300">${p}</span>
+            <div class="w-1/2">
+              <label class="block text-xs text-gray-400 mb-1 text-right">Net Gain / Loss ($)</label>
+              <input type="number" step="0.01" value="0.00" id="net-${p}" class="w-full bg-gray-700 rounded p-1.5 text-center text-white border border-gray-600 font-mono">
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    // Common Engine to split balances
+    function processSettlement(balances, date) {
+      let totalSum = balances.reduce((acc, curr) => acc + curr.net, 0);
+      if (Math.abs(totalSum) > 0.05) {
+        alert(`Warning: Table does not balance! Total Net sum is $${totalSum.toFixed(2)}. Make sure wins match losses.`);
+        return null;
+      }
+
+      let debtors = balances.filter(p => p.net < 0).map(p => ({ ...p, net: Math.abs(p.net) }));
+      let creditors = balances.filter(p => p.net > 0).map(p => ({ ...p }));
+      let calculatedDebts = [];
+
+      let dIdx = 0, cIdx = 0;
+      while (dIdx < debtors.length && cIdx < creditors.length) {
+        let debtor = debtors[dIdx];
+        let creditor = creditors[cIdx];
+        let amountToPay = Math.min(debtor.net, creditor.net);
+        
+        if (amountToPay > 0.01) {
+          calculatedDebts.push({
+            from: debtor.name,
+            to: creditor.name,
+            amount: parseFloat(amountToPay.toFixed(2)),
+            date: date,
+            id: Date.now() + Math.random(),
+            status: 'Pending'
+          });
+        }
+        
+        debtor.net -= amountToPay;
+        creditor.net -= amountToPay;
+        if (debtor.net < 0.01) dIdx++;
+        if (creditor.net < 0.01) cIdx++;
+      }
+      return calculatedDebts;
+    }
+
+    window.handleCalculatorSubmit = function(e) {
+      e.preventDefault();
+      let date = document.getElementById('game-date').value;
+      const balances = selectedPlayers.map(p => {
+        const buyins = parseInt(document.getElementById(`buyins-${p}`).value) || 0;
+        const chips = parseInt(document.getElementById(`chips-${p}`).value) || 0;
+        return { name: p, net: chips - (buyins * 3) };
+      });
+
+      let calculatedDebts = processSettlement(balances, date);
+      if (!calculatedDebts) return;
+
+      grandSummary = [...grandSummary, ...calculatedDebts];
+      saveToCloud(players, grandSummary);
+      displayInlineResults(calculatedDebts, 'settlement-results', 'results-list');
+    };
+
+    window.handleHistoricalSubmit = function(e) {
+      e.preventDefault();
+      let date = document.getElementById('hist-game-date').value;
+      const balances = selectedPlayers.map(p => {
+        const netVal = parseFloat(document.getElementById(`net-${p}`).value) || 0;
+        return { name: p, net: netVal };
+      });
+
+      let calculatedDebts = processSettlement(balances, date);
+      if (!calculatedDebts) return;
+
+      grandSummary = [...grandSummary, ...calculatedDebts];
+      saveToCloud(players, grandSummary);
+      displayInlineResults(calculatedDebts, 'hist-results', 'hist-results-list');
+    };
+
+    function displayInlineResults(debts, wrapperId, listId) {
+      const resultsDiv = document.getElementById(wrapperId);
+      const resultsList = document.getElementById(listId);
+      resultsList.innerHTML = '';
+      if(debts.length === 0) {
+        resultsList.innerHTML = '<p class="text-sm text-gray-400 py-2">Everyone perfectly broke even!</p>';
+      }
+      debts.forEach(s => {
+        resultsList.innerHTML += `
+          <div class="py-2.5 flex justify-between items-center text-sm">
+            <div>
+              <span class="font-semibold text-red-400">${s.from}</span> <span class="text-gray-400">owes</span> <span class="font-semibold text-emerald-400">${s.to}</span>
+            </div>
+            <span class="font-mono bg-gray-700 px-2.5 py-0.5 rounded text-teal-300 font-bold">$${s.amount}</span>
+          </div>
+        `;
+      });
+      resultsDiv.classList.remove('hidden');
+    }
+
+    function renderHandshake() {
+      const list = document.getElementById('grand-summary-list');
+      list.innerHTML = '';
+      if (grandSummary.length === 0) {
+        list.innerHTML = '<p class="text-center text-gray-500 py-8">No transaction balances recorded.</p>';
+        return;
+      }
+      grandSummary.forEach(item => {
+        const isComp = item.status === 'Completed';
+        list.innerHTML += `
+          <div class="p-4 rounded-xl border transition-all ${isComp ? 'bg-gray-800/40 border-gray-800 text-gray-500' : 'bg-gray-800 border-gray-700'}">
+            <div class="flex justify-between items-start mb-2">
+              <span class="text-xs font-mono text-gray-400">${item.date}</span>
+              <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${isComp ? 'bg-gray-700 text-gray-400' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}">${item.status}</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <div>
+                <span class="font-bold ${isComp ? 'line-through' : 'text-gray-200'}">${item.from}</span>
+                <span class="text-xs text-gray-400"> pays </span>
+                <span class="font-bold ${isComp ? 'line-through' : 'text-teal-400'}">${item.to}</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="font-mono text-lg font-bold">$${item.amount}</span>
+                ${!isComp ? `<button onclick="settleUp(${item.id})" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all">Settle Up</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    window.settleUp = function(id) {
+      const updatedSummary = grandSummary.map(item => item.id === id ? { ...item, status: 'Completed' } : item);
+      saveToCloud(players, updatedSummary);
+    };
+
+    renderSplitwiseOptions();
+  </script>
+</head>
+<body class="bg-gray-900 text-white font-sans antialiased">
+
+  <div class="max-w-md mx-auto min-h-screen flex flex-col justify-between p-4 bg-gray-900 shadow-2xl">
+    <main class="flex-grow">
+      
+      <div id="section-login" class="space-y-6 pt-10">
+        <h2 class="text-3xl font-extrabold tracking-tight text-center text-teal-400">Poker Room Live</h2>
+        <form onsubmit="handleLoginSubmit(event)" class="space-y-4 bg-gray-800 p-6 rounded-xl border border-gray-700 shadow-lg">
+          <div>
+            <label class="block text-sm font-medium mb-1 text-gray-300">Name / Username</label>
+            <input type="text" id="login-username" class="w-full bg-gray-700 rounded p-2.5 text-white border border-gray-600 focus:outline-none focus:border-teal-500" placeholder="Your Name" required>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1 text-gray-300">Room Password</label>
+            <input type="password" id="login-password" class="w-full bg-gray-700 rounded p-2.5 text-white border border-gray-600 focus:outline-none focus:border-teal-500" placeholder="••••" required>
+          </div>
+          <button type="submit" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-xl transition-all shadow-md">Enter Room</button>
+        </form>
+      </div>
+
+      <div id="app-workspace" class="hidden space-y-6">
+        <div class="flex justify-between items-center bg-gray-800 px-3 py-2 rounded-xl border border-gray-700 mb-4">
+          <div class="text-xs text-gray-400">Live Status: <span id="user-display" class="font-bold text-teal-400"></span></div>
+          <button onclick="handleLogout()" class="text-xs bg-gray-700 hover:bg-red-900 px-2 py-1 rounded transition-all text-gray-300 hover:text-white">Logout</button>
+        </div>
+
+        <div id="tab-admin" class="space-y-6 hidden">
+          <h2 class="text-2xl font-bold border-b border-gray-700 pb-2 text-teal-400">Admin Panel</h2>
+          <form onsubmit="handleCreatePlayerSubmit(event)" class="bg-gray-800 p-4 rounded-xl border border-gray-700 space-y-3">
+            <h3 class="text-lg font-semibold text-gray-200">Create New Player</h3>
+            <input type="text" id="new-player-name" class="w-full bg-gray-700 rounded p-2 text-white border border-gray-600 focus:outline-none focus:border-teal-500" placeholder="Enter player name...">
+            <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded transition-all">Submit Player</button>
+          </form>
+          <div class="bg-gray-800 p-4 rounded-xl border border-gray-700">
+            <h3 class="text-lg font-semibold text-gray-200 mb-2">Registered Players</h3>
+            <div id="registered-players-list" class="flex flex-wrap gap-2"></div>
+          </div>
+        </div>
+
+        <div id="tab-splitwise" class="space-y-6 hidden">
+          <h2 class="text-2xl font-bold border-b border-gray-700 pb-2 text-teal-400">Live Chip Splitter</h2>
+          <div class="bg-gray-800 p-4 rounded-xl border border-gray-700 space-y-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Session Date</label>
+              <input type="date" id="game-date" class="w-full bg-gray-700 rounded p-2 text-white border border-gray-600">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Select Active Players</label>
+              <div id="player-checkboxes" class="grid grid-cols-2 gap-2 p-1 bg-gray-900 rounded border border-gray-700"></div>
+            </div>
+          </div>
+          <form onsubmit="handleCalculatorSubmit(event)" id="calculator-form" class="space-y-4 hidden">
+            <div id="player-inputs-container" class="space-y-3"></div>
+            <button type="submit" class="w-full bg-teal-600 hover:bg-teal-500 font-bold py-3 rounded-xl uppercase tracking-wide transition-all">Calculate Live Split</button>
+          </form>
+          <div id="settlement-results" class="bg-gray-800 p-4 rounded-xl border border-teal-500/30 space-y-3 hidden">
+            <h3 class="text-md font-bold text-emerald-400">💰 Session Split Result</h3>
+            <div id="results-list" class="divide-y divide-gray-700"></div>
+          </div>
+        </div>
+
+        <div id="tab-historical" class="space-y-6 hidden">
+          <h2 class="text-2xl font-bold border-b border-gray-700 pb-2 text-amber-400">Historical Log Book</h2>
+          <div class="bg-gray-800 p-4 rounded-xl border border-gray-700 space-y-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Game History Date</label>
+              <input type="date" id="hist-game-date" class="w-full bg-gray-700 rounded p-2 text-white border border-gray-600">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Select Game Players</label>
+              <div id="hist-player-checkboxes" class="grid grid-cols-2 gap-2 p-1 bg-gray-900 rounded border border-gray-700"></div>
+            </div>
+          </div>
+          <form onsubmit="handleHistoricalSubmit(event)" id="historical-form" class="space-y-4 hidden">
+            <div id="hist-inputs-container" class="space-y-3"></div>
+            <button type="submit" class="w-full bg-amber-600 hover:bg-amber-500 font-bold py-3 rounded-xl uppercase tracking-wide transition-all text-white">Inject Log to Ledger</button>
+          </form>
+          <div id="hist-results" class="bg-gray-800 p-4 rounded-xl border border-amber-500/30 space-y-3 hidden">
+            <h3 class="text-md font-bold text-amber-400">📖 Log Settlement Saved</h3>
+            <div id="hist-results-list" class="divide-y divide-gray-700"></div>
+          </div>
+        </div>
+
+        <div id="tab-handshake" class="space-y-6 hidden">
+          <h2 class="text-2xl font-bold border-b border-gray-700 pb-2 text-teal-400">Handshake Ledger</h2>
+          <div id="grand-summary-list" class="space-y-3"></div>
+        </div>
+      </div>
+    </main>
+
+    <nav id="app-navigation" class="mt-8 bg-gray-800 border border-gray-700 rounded-2xl p-1.5 justify-between shadow-xl hidden">
+      <button onclick="switchTab('admin')" id="nav-admin" class="flex-1 py-2.5 rounded-xl text-xs font-bold tracking-wider uppercase transition-all text-gray-400 hover:text-white hidden">Admin</button>
+      <button onclick="switchTab('splitwise')" id="nav-splitwise" class="flex-1 py-2.5 rounded-xl text-xs font-bold tracking-wider uppercase transition-all text-gray-400 hover:text-white hidden">Splitwise</button>
+      <button onclick="switchTab('historical')" id="nav-historical" class="flex-1 py-2.5 rounded-xl text-xs font-bold tracking-wider uppercase transition-all text-gray-400 hover:text-white hidden">Historical</button>
+      <button onclick="switchTab('handshake')" id="nav-handshake" class="flex-1 py-2.5 rounded-xl text-xs font-bold tracking-wider uppercase transition-all text-gray-400 hover:text-white hidden">Handshake</button>
+    </nav>
+  </div>
+
+</body>
+</html>
