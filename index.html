@@ -10,7 +10,7 @@
     import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     // -------------------------------------------------------------
-    // YOUR LIVE FIREBASE CONFIG FROM IMAGE_EC09BF.PNG
+    // LIVE FIREBASE CONFIG
     // -------------------------------------------------------------
     const firebaseConfig = {
       apiKey: "AIzaSyCC1rQLmsUUS6PunkliLn3zIPkaAqqpVdg",
@@ -102,7 +102,7 @@
       } else {
         document.getElementById('nav-admin').classList.add('hidden');
         document.getElementById('nav-splitwise').classList.remove('hidden');
-        document.getElementById('nav-historical').classList.add('hidden'); // Players don't see history input
+        document.getElementById('nav-historical').classList.add('hidden');
         document.getElementById('nav-handshake').classList.remove('hidden');
       }
       switchTab(defaultTab);
@@ -167,7 +167,6 @@
       });
     }
 
-    // Splitwise Calculator rendering
     function renderSplitwiseOptions() {
       const container = document.getElementById('player-checkboxes');
       container.innerHTML = '';
@@ -181,7 +180,6 @@
       });
     }
 
-    // Historical Panel rendering
     function renderHistoricalOptions() {
       const container = document.getElementById('hist-player-checkboxes');
       container.innerHTML = '';
@@ -254,7 +252,7 @@
       });
     }
 
-    // Common Engine to split balances
+    // Consolidated Engine with Fixed Unique IDs
     function processSettlement(balances, date) {
       let totalSum = balances.reduce((acc, curr) => acc + curr.net, 0);
       if (Math.abs(totalSum) > 0.05) {
@@ -273,12 +271,15 @@
         let amountToPay = Math.min(debtor.net, creditor.net);
         
         if (amountToPay > 0.01) {
+          // Generates a bulletproof alphanumeric layout ID safely recognized across different platforms
+          const uniqueId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
+
           calculatedDebts.push({
             from: debtor.name,
             to: creditor.name,
             amount: parseFloat(amountToPay.toFixed(2)),
             date: date,
-            id: Date.now() + Math.random(),
+            id: uniqueId,
             status: 'Pending'
           });
         }
@@ -367,7 +368,7 @@
               </div>
               <div class="flex items-center gap-3">
                 <span class="font-mono text-lg font-bold">$${item.amount}</span>
-                ${!isComp ? `<button onclick="settleUp(${item.id})" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all">Settle Up</button>` : ''}
+                ${!isComp ? `<button onclick="settleUp('${item.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all">Settle Up</button>` : ''}
               </div>
             </div>
           </div>
