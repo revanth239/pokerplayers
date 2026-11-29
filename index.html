@@ -4,6 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Poker Splitter Live</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <meta name="theme-color" content="#111827">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Poker">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
+    }
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
@@ -225,7 +238,7 @@
               </div>
               <div>
                 <label class="block text-xs text-gray-400 mb-1">Final Chips ($)</label>
-                <input type="number" min="0" value="3" id="chips-${p}" class="w-full bg-gray-700 rounded p-1.5 text-center text-white border border-gray-600">
+                <input type="number" min="0" step="0.01" value="3" id="chips-${p}" class="w-full bg-gray-700 rounded p-1.5 text-center text-white border border-gray-600">
               </div>
             </div>
           </div>
@@ -296,8 +309,8 @@
       let date = document.getElementById('game-date').value;
       const balances = selectedPlayers.map(p => {
         const buyins = parseInt(document.getElementById(`buyins-${p}`).value) || 0;
-        const chips = parseInt(document.getElementById(`chips-${p}`).value) || 0;
-        return { name: p, net: chips - (buyins * 3) };
+        const chips = parseFloat(document.getElementById(`chips-${p}`).value) || 0;
+        return { name: p, net: Math.round((chips - buyins * 3) * 100) / 100 };
       });
 
       let calculatedDebts = processSettlement(balances, date);
